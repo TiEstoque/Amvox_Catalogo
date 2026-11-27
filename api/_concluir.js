@@ -15,6 +15,7 @@ import { enviarEmail, emailConfigurado } from './_email.js';
 // própria nota (notas_debito.precos_validos_ate), pra que uma ND regerada
 // meses depois mostre a vigência do dia da compra, não a de hoje.
 import { vigenciaAtual } from './_vigencia.js';
+import { enviarBaixaEstoque, diaBR } from './_estoque.js';
 
 const EMAIL_NOTAS = process.env.EMAIL_NOTAS_DESTINO || 'entradanotasfiscais@amvox.com.br';
 
@@ -288,6 +289,25 @@ export async function concluirChamado({ supabase, chamado, itens }) {
         .from('item_state')
         .upsert({ item_id: it.item_id, status: 'Vendido', updated_at: new Date().toISOString() });
     }
+  }
+
+  // baixa automática no Estoque TI dos itens únicos que têm patrimônio
+  // (api/_estoque.js). Falha aqui não desfaz a venda.
+  try {
+    const unicos = itens.filter((it) => !it.is_stock && it.item_id);
+    if (unicos.length) {
+      const { data: pats } = await supabase.from('items').select('id, patrimonio').in('id', unicos.map((it) => it.item_id));
+      const patPorId = Object.fromEntries((pats || []).map((p) => [p.id, p.patrimonio]));
+      await enviarBaixaEstoque({
+        supabase,
+        protocolo: chamado.protocolo,
+        comprador: chamado.nome,
+        data: diaBR(chamado.concluido_em),
+        itens: unicos.map((it) => ({ item_id: it.item_id, patrimonio: patPorId[it.item_id], preco: it.preco, titulo: it.titulo })),
+      });
+    }
+  } catch (estErr) {
+    console.error('Baixa no estoque', chamado.protocolo, estErr);
   }
 
   // garante a ND (gera só se ainda não existir — normalmente já saiu na

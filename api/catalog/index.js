@@ -51,6 +51,10 @@ export default async function handler(req, res) {
 
       const body = parseBody(req);
       const { categoria, numero, titulo, descricao, preco, estoque, condicao, fotoUrl } = body;
+      const patrimonio = String(body.patrimonio || '').trim() || null;
+      if (patrimonio && !/^\d+$/.test(patrimonio)) {
+        return res.status(400).json({ error: 'Patrimônio deve ter só números (o da etiqueta do estoque TI).' });
+      }
 
       if (!categoria || !numero || !titulo || !preco || Number(preco) <= 0) {
         return res.status(400).json({ error: 'Preencha categoria, número, título e preço.' });
@@ -68,6 +72,7 @@ export default async function handler(req, res) {
         descricao: descricao || '—',
         condicao: condicao || null,
         foto_url: fotoUrl || null,
+        patrimonio,
         preco,
         estoque: estoqueVal,
         is_custom: true,
@@ -113,6 +118,9 @@ function shapeItem(row, state) {
     descricao: row.descricao,
     condicao: row.condicao || null,
     fotoUrl: row.foto_url || null,
+    patrimonio: row.patrimonio || null,
+    estoqueBaixaEm: row.estoque_baixa_em || null,
+    estoqueBaixaMsg: row.estoque_baixa_msg || null,
     preco: Number(row.preco),
     isCustom: row.is_custom,
   };

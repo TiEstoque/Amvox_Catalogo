@@ -542,7 +542,8 @@
             <div class="field span2" id="newCategoriaCustomWrap" style="display:none;">
               <label>Nome da nova categoria</label><input type="text" id="newCategoriaCustom" placeholder="Ex: Notebooks">
             </div>
-            <div class="field"><label>Número / Patrimônio</label><input type="text" id="newNumero" placeholder="Ex: 512"></div>
+            <div class="field"><label>Número no catálogo</label><input type="text" id="newNumero" placeholder="Ex: 512"></div>
+            <div class="field"><label>Patrimônio (etiqueta do estoque TI)</label><input type="text" id="newPatrimonio" inputmode="numeric" placeholder="Ex: 000271 — dá baixa no estoque ao vender"></div>
             <div class="field span2"><label>Título</label><input type="text" id="newTitulo" placeholder="Ex: Notebook Dell Latitude"></div>
             <div class="field span3"><label>Descrição</label><textarea id="newDescricao" placeholder="Especificações, defeitos, observações..."></textarea></div>
             <div class="field"><label>Condição (opcional)</label><input type="text" id="newCondicao" placeholder="Ex: Sem pé, Arranhado, Novo"></div>
@@ -2960,12 +2961,15 @@ async function addItem(){
   const titulo = document.getElementById('newTitulo').value.trim();
   const descricao = document.getElementById('newDescricao').value.trim();
   const condicao = document.getElementById('newCondicao').value.trim();
+  const patrimonio = document.getElementById('newPatrimonio').value.trim();
   const preco = parseFloat(document.getElementById('newPreco').value);
   const estoqueRaw = document.getElementById('newEstoque').value;
   const fotoFile = document.getElementById('newFoto').files[0];
   const errEl = document.getElementById('addError');
   if(!numero || !titulo || !preco || preco<=0 || !categoria){ errEl.classList.remove('hidden'); return; }
   errEl.classList.add('hidden');
+  if(patrimonio && !/^\d+$/.test(patrimonio)){ showToast('Patrimônio deve ter só números (o da etiqueta do estoque TI).'); return; }
+  if(!patrimonio && estoqueRaw === '' && !confirm('Item sem patrimônio: quando for vendido, o estoque TI NÃO recebe a baixa automática. Cadastrar assim mesmo?')) return;
 
   try{
     let fotoUrl = null;
@@ -2975,7 +2979,7 @@ async function addItem(){
     }
     const res = await fetch('/api/catalog', {
       method: 'POST', headers: adminHeaders({'Content-Type':'application/json'}),
-      body: JSON.stringify({ categoria, numero, titulo, descricao, condicao: condicao || null, preco, estoque: estoqueRaw !== '' ? parseInt(estoqueRaw,10) : null, fotoUrl })
+      body: JSON.stringify({ categoria, numero, titulo, descricao, condicao: condicao || null, patrimonio: patrimonio || null, preco, estoque: estoqueRaw !== '' ? parseInt(estoqueRaw,10) : null, fotoUrl })
     });
     const data = await res.json();
     if(!res.ok) throw new Error(data.error || 'Falha ao adicionar item.');
@@ -2983,7 +2987,7 @@ async function addItem(){
     await loadCatalog();
     buildChips(); renderGrid(); renderManageList();
     document.getElementById('newNumero').value=''; document.getElementById('newTitulo').value='';
-    document.getElementById('newDescricao').value=''; document.getElementById('newCondicao').value='';
+    document.getElementById('newDescricao').value=''; document.getElementById('newCondicao').value=''; document.getElementById('newPatrimonio').value='';
     document.getElementById('newPreco').value=''; document.getElementById('newEstoque').value='';
     document.getElementById('newFoto').value=''; document.getElementById('newFotoPreviewWrap').classList.add('hidden');
     showToast('Item adicionado ao catálogo!');
@@ -3035,7 +3039,8 @@ function renderManageList(){
     <div class="manage-row" id="row-${i.id}">
       <div class="info">
         <div class="t1"><span class="mono">Nº ${esc(i.numero)}</span> — ${esc(i.titulo)} ${i.isCustom ? '<span class="badge-custom">Novo</span>':''} ${i.condicao ? `<span class="badge-condicao ${i.condicao==='Novo'?'bc-novo':'bc-defeito'}" style="margin-top:0;">${esc(i.condicao)}</span>`:''}</div>
-        <div class="t2">${esc(i.categoria)} · ${esc(i.descricao)} · ${esc(statusTxt)}</div>
+        <div class="t2">${esc(i.categoria)} · ${esc(i.descricao)} · ${esc(statusTxt)}${i.isStock ? '' : (i.patrimonio ? ` · <b>Patrimônio ${esc(i.patrimonio)}</b>` : ' · <span style="color:#9E010E;">sem patrimônio</span>')}</div>
+        ${i.estoqueBaixaMsg ? `<div class="t2" style="font-weight:600;color:${i.estoqueBaixaEm ? '#1C7C3A' : '#9E010E'};">📦 Estoque TI: ${esc(i.estoqueBaixaMsg)}</div>` : ''}
         ${venda ? `<div class="t2" style="color:#5B3FA0;font-weight:700;">🧾 Vendido para ${esc(venda.nome)} · ${venda.protocolo} · ${new Date(venda.dataAbertura).toLocaleDateString('pt-BR')} · ${brl(venda.valorTotal)} no chamado</div>` : ''}
       </div>
       <div class="price" style="font-family:'Space Grotesk';font-weight:700;">${brl(i.preco)}</div>
@@ -3133,6 +3138,7 @@ function toggleEdit(id){
     <div class="form-grid">
       <div class="field"><label>Categoria</label><input type="text" id="e-cat-${id}" value="${esc(i.categoria)}"></div>
       <div class="field"><label>Número</label><input type="text" id="e-num-${id}" value="${esc(i.numero)}"></div>
+      ${i.isStock ? '' : `<div class="field"><label>Patrimônio (estoque TI)</label><input type="text" inputmode="numeric" id="e-pat-${id}" value="${esc(i.patrimonio||'')}" placeholder="Etiqueta do estoque"><div style="font-size:11px;color:var(--ink-soft);margin-top:4px;">Se o item já foi vendido, ao salvar o estoque recebe a baixa.</div></div>`}
       <div class="field"><label>Preço (R$)</label><input type="number" step="0.01" id="e-preco-${id}" value="${i.preco}"></div>
       <div class="field"><label>Condição (opcional)</label><input type="text" id="e-cond-${id}" value="${esc(i.condicao||'')}" placeholder="Ex: Sem pé, Arranhado, Novo"></div>
       ${i.isStock ? `<div class="field"><label>Estoque (unidades)</label><input type="number" min="${(i.reservedQty||0)+(i.soldQty||0)}" step="1" id="e-estoque-${id}" value="${i.estoque}"><div style="font-size:11px;color:var(--ink-soft);margin-top:4px;">${i.availableQty} disponíveis · ${i.soldQty||0} vendidos · ${i.reservedQty||0} reservados</div></div>` : ''}
@@ -3174,6 +3180,12 @@ async function saveEdit(id){
 
   try{
     const payload = { categoria, numero, titulo, descricao, condicao: condicao || null, preco };
+    const patEl = document.getElementById(`e-pat-${id}`);
+    if(patEl){
+      const pat = patEl.value.trim();
+      if(pat && !/^\d+$/.test(pat)){ showToast('Patrimônio deve ter só números (o da etiqueta do estoque TI).'); return; }
+      payload.patrimonio = pat || null;
+    }
     const estoqueEl = document.getElementById(`e-estoque-${id}`);
     if(estoqueEl && estoqueEl.value.trim() !== '') payload.estoque = estoqueEl.value.trim();
     if(fotoFile){
@@ -3189,7 +3201,8 @@ async function saveEdit(id){
 
     await loadCatalog();
     buildChips(); renderGrid(); renderManageList();
-    showToast('Item atualizado!');
+    const est = Array.isArray(data.estoque) && data.estoque[0];
+    showToast(est ? `Item atualizado. Estoque TI: ${est.mensagem}` : 'Item atualizado!');
   } catch(err){
     console.error('Erro ao atualizar item', err);
     showToast('Não foi possível salvar: ' + err.message);

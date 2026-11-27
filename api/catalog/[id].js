@@ -4,6 +4,7 @@
 
 import { getSupabase } from '../_supabase.js';
 import { requireAdmin } from '../_admin.js';
+import { baixaDeItemJaVendido } from '../_estoque.js';
 
 export default async function handler(req, res) {
   try {
@@ -21,6 +22,17 @@ export default async function handler(req, res) {
       }
       const updatePayload = { categoria, numero: String(numero), titulo, descricao: descricao || '—', condicao: condicao || null, preco };
       if (fotoUrl !== undefined) updatePayload.foto_url = fotoUrl || null;
+      let patrimonioMudou = false;
+      if (body.patrimonio !== undefined) {
+        const patrimonio = String(body.patrimonio || '').trim() || null;
+        if (patrimonio && !/^\d+$/.test(patrimonio)) {
+          return res.status(400).json({ error: 'Patrimônio deve ter só números (o da etiqueta do estoque TI).' });
+        }
+        const { data: atual } = await supabase.from('items').select('patrimonio').eq('id', id).maybeSingle();
+        patrimonioMudou = (atual?.patrimonio || null) !== patrimonio;
+        updatePayload.patrimonio = patrimonio;
+        if (patrimonioMudou) { updatePayload.estoque_baixa_em = null; updatePayload.estoque_baixa_msg = null; }
+      }
 
       // Estoque (quantidade) — só para itens que JÁ têm quantidade (estoque != null).
       // Trava: a quantidade nova não pode ser menor que vendidos + reservados,
@@ -50,7 +62,12 @@ export default async function handler(req, res) {
         .update(updatePayload)
         .eq('id', id);
       if (error) throw error;
-      return res.status(200).json({ id });
+      // Item já vendido que acabou de ganhar patrimônio: manda a baixa agora.
+      let estoque = null;
+      if (patrimonioMudou && updatePayload.patrimonio) {
+        try { estoque = await baixaDeItemJaVendido({ supabase, itemId: id }); } catch (e) { console.error('Baixa no estoque', id, e); }
+      }
+      return res.status(200).json({ id, estoque });
     }
 
     if (req.method === 'DELETE') {
